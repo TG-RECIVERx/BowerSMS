@@ -1,6 +1,7 @@
 import os
 import asyncio
 import logging
+import json
 from pathlib import Path
 
 import aiohttp
@@ -24,7 +25,7 @@ BOT_TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 BASE_URL = "https://smsbower.page/stubs/handler_api.php"
 COUNTRIES_FILE = "countries.txt"
-DB_FILE = "bot_data.db"
+DB_FILE = "/data/bot_data.db" if os.path.exists("/data") else "bot_data.db"
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -113,33 +114,33 @@ async def api_call(session: aiohttp.ClientSession, api_key: str, action: str, **
         return f"ERROR: {e}"
 
 # ==========================================
-# 6. KEYBOARD BUILDERS (Colorful Buttons!)
+# 6. KEYBOARD BUILDERS (Colorful with Emojis!)
 # ==========================================
 def main_menu_kb(is_admin: bool) -> InlineKeyboardBuilder:
     b = InlineKeyboardBuilder()
-    b.button(text="🛒 Buy Number", callback_data="buy_start", style="primary")
-    b.button(text="💰 Check Balance", callback_data="balance", style="primary")
-    b.button(text="🔑 Change API Key", callback_data="change_key", style="primary")
+    b.button(text="🛒 Buy Number", callback_data="buy_start")
+    b.button(text="💰 Check Balance", callback_data="balance")
+    b.button(text="🔑 Change API Key", callback_data="change_key")
     if is_admin:
-        b.button(text="➕ Add Country", callback_data="admin_add_cnt", style="success")
-        b.button(text="➖ Remove Country", callback_data="admin_rem_cnt", style="danger")
-        b.button(text="📋 List Countries", callback_data="admin_list_cnt", style="secondary")
+        b.button(text="✅ Add Country", callback_data="admin_add_cnt")
+        b.button(text="❌ Remove Country", callback_data="admin_rem_cnt")
+        b.button(text="📋 List Countries", callback_data="admin_list_cnt")
     b.adjust(1)
     return b.as_markup()
 
 def qty_kb() -> InlineKeyboardBuilder:
     b = InlineKeyboardBuilder()
     for q in [1, 3, 5, 10, 15, 20]:
-        b.button(text=str(q), callback_data=f"qty_{q}", style="primary")
-    b.button(text="Custom", callback_data="qty_custom", style="secondary")
+        b.button(text=str(q), callback_data=f"qty_{q}")
+    b.button(text="⚙️ Custom", callback_data="qty_custom")
     b.adjust(3, 3, 1)
     return b.as_markup()
 
 def number_action_menu(activation_id: str) -> InlineKeyboardBuilder:
     b = InlineKeyboardBuilder()
-    b.button(text="✅ Complete (Code Used)", callback_data=f"act_6_{activation_id}", style="success")
-    b.button(text="🔄 Request Another SMS", callback_data=f"act_3_{activation_id}", style="primary")
-    b.button(text="❌ Cancel & Refund", callback_data=f"act_8_{activation_id}", style="danger")
+    b.button(text="✅ Complete (Code Used)", callback_data=f"act_6_{activation_id}")
+    b.button(text="🔄 Request Another SMS", callback_data=f"act_3_{activation_id}")
+    b.button(text="❌ Cancel & Refund", callback_data=f"act_8_{activation_id}")
     b.adjust(1)
     return b.as_markup()
 
@@ -246,34 +247,16 @@ async def cb_buy_start(callback: CallbackQuery, session: aiohttp.ClientSession):
     await callback.message.edit_text("Loading services...")
     res = await api_call(session, api_key, "getServicesList")
     try:
-        import json
         services = json.loads(res).get("services", [])
         b = InlineKeyboardBuilder()
         for s in services[:30]:
-            b.button(text=s['name'], callback_data=f"svc_{s['code']}", style="primary")
-        b.button(text="Back", callback_data="menu", style="secondary")
+            b.button(text=f"📱 {s['name']}", callback_data=f"svc_{s['code']}")
+        b.button(text="🔙 Back", callback_data="menu")
         b.adjust(2)
         await callback.message.edit_text("<b>Select a Service:</b>", parse_mode="HTML", reply_markup=b.as_markup())
     except Exception as e:
         await callback.message.edit_text(f"Failed to load: {e}")
     await callback.answer()
-
-@router.callback_query(F.data.startswith("svc_"))
-async def cb_svc(callback: CallbackQuery, session: aiohttp.ClientSession):
-    svc_code = callback.data.split("_")[1]
-    await callback.data_set(state=None)  # reset
-    callback.bot.data["service"] = svc_code  # not used, use FSM
-    # Use FSM via state
-    from aiogram.fsm.context import FSMContext
-    # We need state - get from callback
-    # Actually router doesn't inject state automatically in callback, need to add
-    pass
-
-# Note: To inject state in callback, add StateFilter or use bot data
-# Better approach: store in user_data via middleware or pass state
-
-# Let me restructure - use callback.bot.data for session storage
-# Actually aiogram 3 callback handlers CAN receive state if we add it properly
 
 @router.callback_query(F.data.startswith("svc_"))
 async def cb_svc_selected(callback: CallbackQuery, state: FSMContext, session: aiohttp.ClientSession):
@@ -288,8 +271,8 @@ async def cb_svc_selected(callback: CallbackQuery, state: FSMContext, session: a
     
     b = InlineKeyboardBuilder()
     for name, cid in allowed.items():
-        b.button(text=name.title(), callback_data=f"cnt_{cid}_{name}", style="primary")
-    b.button(text="Back", callback_data="buy_start", style="secondary")
+        b.button(text=f"🌍 {name.title()}", callback_data=f"cnt_{cid}_{name}")
+    b.button(text="🔙 Back", callback_data="buy_start")
     b.adjust(2)
     await callback.message.edit_text("<b>Select a Country:</b>", parse_mode="HTML", reply_markup=b.as_markup())
     await callback.answer()
@@ -305,7 +288,6 @@ async def cb_cnt_selected(callback: CallbackQuery, state: FSMContext, session: a
     await callback.message.edit_text("Fetching live prices...")
     res = await api_call(session, api_key, "getPrices", service=svc, country=cnt_id)
     try:
-        import json
         price_data = json.loads(res)
         cost, count = None, 0
         for c_key, s_dict in price_data.items():
@@ -342,10 +324,10 @@ async def cb_qty(callback: CallbackQuery, state: FSMContext):
         await callback.answer()
         return
     await state.update_data(quantity=int(q))
-    await show_confirm(callback.message, state)
+    await show_confirm(callback, state)
     await callback.answer()
 
-async def show_confirm(message_or_query, state: FSMContext):
+async def show_confirm(update_obj, state: FSMContext):
     data = await state.get_data()
     svc = data.get("service")
     cnt_name = data.get("country_name")
@@ -362,14 +344,14 @@ async def show_confirm(message_or_query, state: FSMContext):
         f"<b>Total:</b> ${total:.2f}\n\n<b>Confirm?</b>"
     )
     b = InlineKeyboardBuilder()
-    b.button(text="✅ Confirm & Buy", callback_data="confirm_buy", style="success")
-    b.button(text="❌ Cancel", callback_data="menu", style="danger")
+    b.button(text="✅ Confirm & Buy", callback_data="confirm_buy")
+    b.button(text="❌ Cancel", callback_data="menu")
     b.adjust(1)
     
-    if isinstance(message_or_query, Message):
-        await message_or_query.answer(text, parse_mode="HTML", reply_markup=b.as_markup())
+    if isinstance(update_obj, CallbackQuery):
+        await update_obj.message.edit_text(text, parse_mode="HTML", reply_markup=b.as_markup())
     else:
-        await message_or_query.edit_text(text, parse_mode="HTML", reply_markup=b.as_markup())
+        await update_obj.answer(text, parse_mode="HTML", reply_markup=b.as_markup())
 
 @router.callback_query(F.data == "confirm_buy")
 async def cb_confirm_buy(callback: CallbackQuery, state: FSMContext, session: aiohttp.ClientSession):
@@ -476,10 +458,10 @@ async def poll_for_otp(bot: Bot, user_id: int, act_id: str, phone: str, api_key:
         await bot.send_message(user_id, f"<b>⏳ Timeout</b>\nPhone: <code>{phone}</code>", parse_mode="HTML")
 
 # ==========================================
-# 10. RENDER KEEP-ALIVE (aiohttp server)
+# 10. RENDER KEEP-ALIVE (aiohttp web server)
 # ==========================================
 async def health_check(request):
-    return web.Response(text="✅ Bot Running")
+    return web.Response(text="✅ Bot Running 24/7")
 
 async def start_web_server():
     app = web.Application()
@@ -489,7 +471,10 @@ async def start_web_server():
     port = int(os.environ.get("PORT", 8080))
     site = web.TCPSite(runner, "0.0.0.0", port)
     await site.start()
-    logger.info(f"Web server on port {port}")
+    logger.info(f"🌐 Web server running on port {port}")
+    # Keep running forever
+    while True:
+        await asyncio.sleep(3600)
 
 # ==========================================
 # 11. MAIN
@@ -509,7 +494,7 @@ async def main():
     async with aiohttp.ClientSession() as session:
         dp["session"] = session
         
-        # Start web server in background
+        # Start web server in background (for Render keep-alive)
         asyncio.create_task(start_web_server())
         
         logger.info("🚀 Bot starting...")
