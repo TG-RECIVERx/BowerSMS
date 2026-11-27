@@ -30,6 +30,7 @@ DB_FILE = "/data/bot_data.db" if os.path.exists("/data") else "bot_data.db"
 
 TELEGRAM_SERVICE = "tg"
 
+# Telegram Checker Config
 CHECKER_URL = "http://api.agbots.site:8080/check/"
 CHECKER_USER = "user8354"
 CHECKER_KEY = "SIGUzg7Xf7euGs8B"
@@ -49,7 +50,7 @@ class UserStates(StatesGroup):
     admin_remove_country = State()
 
 # ==========================================
-# 3. KEYBOARDS (All in one file)
+# 3. KEYBOARDS (With Style Parameters)
 # ==========================================
 def main_reply_menu():
     b = ReplyKeyboardBuilder()
@@ -144,12 +145,16 @@ async def check_single_number(phone: str) -> tuple[str, bool]:
     try:
         async with aiohttp.ClientSession() as session:
             async with session.post(CHECKER_URL, json=payload, headers=headers, timeout=15.0) as resp:
-                data = await resp.json()
-                if isinstance(data, dict):
-                    raw = data.get(f"+{clean}") or data.get(clean)
-                    return format_tg_status(raw)
+                if resp.status == 200:
+                    data = await resp.json()
+                    if isinstance(data, dict):
+                        raw = data.get(f"+{clean}") or data.get(clean)
+                        return format_tg_status(raw)
+    except asyncio.TimeoutError:
+        logger.error(f"Checker timeout for {phone}")
     except Exception as e:
         logger.error(f"Checker error: {e}")
+    
     return "Check Failed", False
 
 # ==========================================
@@ -252,7 +257,7 @@ async def cmd_start(message: Message, state: FSMContext):
     user_id = message.from_user.id
     api_key = await get_user_api_key(user_id)
     
-    reply_markup = admin_reply_menu() if user_id == ADMIN_ID else main_reply_menu()
+    reply_markup = main_reply_menu()
     
     if not api_key:
         await message.answer(
@@ -269,6 +274,17 @@ async def cmd_start(message: Message, state: FSMContext):
         reply_markup=reply_markup
     )
 
+@router.message(Command("admin"))
+async def cmd_admin(message: Message):
+    if message.from_user.id != ADMIN_ID:
+        await message.answer("❌ Access denied. Admin only.", reply_markup=main_reply_menu())
+        return
+    await message.answer(
+        "<b>🔐 Admin Panel</b>\n\nSelect an option:",
+        parse_mode="HTML",
+        reply_markup=admin_reply_menu()
+    )
+
 @router.message(StateFilter(UserStates.waiting_api_key))
 async def handle_api_key(message: Message, state: FSMContext, session: aiohttp.ClientSession):
     text = message.text.strip()
@@ -276,11 +292,10 @@ async def handle_api_key(message: Message, state: FSMContext, session: aiohttp.C
     if res.startswith("ACCESS_BALANCE:"):
         await set_user_api_key(message.from_user.id, text)
         await state.clear()
-        reply_markup = admin_reply_menu() if message.from_user.id == ADMIN_ID else main_reply_menu()
         await message.answer(
             f"<b>✅ API Key Saved!</b>\nBalance: ${res.split(':')[1]}",
             parse_mode="HTML",
-            reply_markup=reply_markup
+            reply_markup=main_reply_menu()
         )
     else:
         await message.answer(f"<b>❌ Invalid API Key.</b>\nResponse: {res}", parse_mode="HTML")
@@ -339,6 +354,39 @@ async def handle_balance(message: Message, session: aiohttp.ClientSession):
 async def handle_profile(message: Message):
     await message.answer("<b>⚙️ Profile Settings</b>", parse_mode="HTML", reply_markup=profile_menu())
 
+@router.message(F.text == "✅ Add Country")
+async def admin_add_country_btn(message: Message, state: FSMContext):
+    if message.from_user.id != ADMIN_ID:
+        return
+    await message.answer("Send country as 'name id code' (e.g., 'bangladesh 60 bd').", parse_mode="HTML")
+    await state.set_state(UserStates.admin_add_country)
+
+@router.message(F.text == "❌ Remove Country")
+async def admin_rem_country_btn(message: Message, state: FSMContext):
+    if message.from_user.id != ADMIN_ID:
+        return
+    await message.answer("Send country name to remove.", parse_mode="HTML")
+    await state.set_state(UserStates.admin_remove_country)
+
+@router.message(F.text == "📋 List Countries")
+async def admin_list_countries_btn(message: Message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    allowed = await get_allowed_countries()
+    if not allowed:
+        text = "No countries added yet."
+    else:
+        text = "<b>Allowed Countries:</b>\n\n"
+        for name, data in allowed.items():
+            flag = country_code_to_flag(data["code"])
+            text += f"{flag} {name.title()} (ID: {data['id']})\n"
+    await message.answer(text, parse_mode="HTML", reply_markup=admin_reply_menu())
+
+@router.message(F.text == "⬅️ Back to User Menu")
+async def admin_back_btn(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer("<b>Main Menu</b>", parse_mode="HTML", reply_markup=main_reply_menu())
+
 @router.message(StateFilter(UserStates.waiting_custom_qty))
 async def handle_custom_qty(message: Message, state: FSMContext):
     try:
@@ -395,39 +443,6 @@ async def admin_remove_country_handler(message: Message, state: FSMContext):
         reply_markup=admin_reply_menu()
     )
     await state.clear()
-
-@router.message(F.text == "✅ Add Country")
-async def admin_add_country_btn(message: Message, state: FSMContext):
-    if message.from_user.id != ADMIN_ID:
-        return
-    await message.answer("Send country as 'name id code' (e.g., 'bangladesh 60 bd').", parse_mode="HTML")
-    await state.set_state(UserStates.admin_add_country)
-
-@router.message(F.text == "❌ Remove Country")
-async def admin_rem_country_btn(message: Message, state: FSMContext):
-    if message.from_user.id != ADMIN_ID:
-        return
-    await message.answer("Send country name to remove.", parse_mode="HTML")
-    await state.set_state(UserStates.admin_remove_country)
-
-@router.message(F.text == "📋 List Countries")
-async def admin_list_countries_btn(message: Message):
-    if message.from_user.id != ADMIN_ID:
-        return
-    allowed = await get_allowed_countries()
-    if not allowed:
-        text = "No countries added yet."
-    else:
-        text = "<b>Allowed Countries:</b>\n\n"
-        for name, data in allowed.items():
-            flag = country_code_to_flag(data["code"])
-            text += f"{flag} {name.title()} (ID: {data['id']})\n"
-    await message.answer(text, parse_mode="HTML", reply_markup=admin_reply_menu())
-
-@router.message(F.text == "⬅️ Back to User Menu")
-async def admin_back_btn(message: Message, state: FSMContext):
-    await state.clear()
-    await message.answer("<b>Main Menu</b>", parse_mode="HTML", reply_markup=main_reply_menu())
 
 # ==========================================
 # 9. CALLBACK HANDLERS
@@ -597,6 +612,7 @@ async def cb_confirm_buy(callback: CallbackQuery, state: FSMContext, session: ai
     
     text = f"<b>✅ Successfully Bought {len(bought)} Number(s)!</b>\n\n"
     for idx, num in enumerate(bought):
+        # Telegram Checker Call
         status_label, is_fresh = await check_single_number(num["phoneNumber"])
         status_emoji = {"Fresh": "🟢", "Registered": "🔵", "Locked": "🟡", "Banned": "🔴", "Check Failed": "⚪"}.get(status_label, "⚪")
         
