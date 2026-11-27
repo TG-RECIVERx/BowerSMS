@@ -1,46 +1,15 @@
-import os
-import asyncio
-import logging
-import json
-import re
-from pathlib import Path
-
-import aiohttp
-import aiosqlite
-from aiohttp import web
-from dotenv import load_dotenv
-
-from aiogram import Bot, Dispatcher, Router, F
-from aiogram.filters import Command, StateFilter
-from aiogram.types import Message, CallbackQuery
-from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
-from keyboards import main_reply_menu, admin_reply_menu, profile_menu, number_action_menu, active_numbers_menu
-
-load_dotenv()
-
 # ==========================================
-# 1. CONFIG
+# 2. FSM STATES (এটা তুমি খুঁজে পাবে না, এটা অ্যাড করো)
 # ==========================================
-BOT_TOKEN = os.getenv("BOT_TOKEN")
-ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
-BASE_URL = "https://smsbower.page/stubs/handler_api.php"
-COUNTRIES_FILE = "countries.txt"
-DB_FILE = "/data/bot_data.db" if os.path.exists("/data") else "bot_data.db"
-
-TELEGRAM_SERVICE = "tg"
-
-# Checker Config
-CHECKER_URL = "http://api.agbots.site:8080/check/"
-CHECKER_USER = "user8354"
-CHECKER_KEY = "SIGUzg7Xf7euGs8B"
-
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
+class UserStates(StatesGroup):
+    waiting_api_key = State()
+    waiting_custom_qty = State()
+    admin_add_country = State()
+    admin_remove_country = State()
 
 router = Router()
-
 def country_code_to_flag(code: str) -> str:
     if not code or len(code) != 2:
         return "🌍"
