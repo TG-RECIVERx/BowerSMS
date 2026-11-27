@@ -30,7 +30,6 @@ DB_FILE = "/data/bot_data.db" if os.path.exists("/data") else "bot_data.db"
 
 TELEGRAM_SERVICE = "tg"
 
-# Telegram Checker Config (ঠিক আছে)
 CHECKER_URL = "http://api.agbots.site:8080/check/"
 CHECKER_USER = "user8354"
 CHECKER_KEY = "SIGUzg7Xf7euGs8B"
@@ -50,7 +49,7 @@ class UserStates(StatesGroup):
     admin_remove_country = State()
 
 # ==========================================
-# 3. KEYBOARDS
+# 3. KEYBOARDS (Updated - Two Different States)
 # ==========================================
 def main_reply_menu():
     b = ReplyKeyboardBuilder()
@@ -77,12 +76,20 @@ def profile_menu():
     b.adjust(1)
     return b.as_markup()
 
-def number_action_menu(activation_id: str):
+# কোড আসার আগে (Waiting State)
+def waiting_keyboard(activation_id: str):
     b = InlineKeyboardBuilder()
-    b.button(text="✅ Complete (Code Used)", callback_data=f"act_6_{activation_id}")
-    b.button(text="🔄 Resend SMS (Wrong Code)", callback_data=f"act_3_{activation_id}")
-    b.button(text="❌ Cancel & Refund", callback_data=f"act_8_{activation_id}")
-    b.adjust(1)
+    b.button(text="🔄 Refresh OTP", callback_data=f"refresh_{activation_id}")
+    b.button(text="❌ Cancel Number", callback_data=f"cancel_{activation_id}")
+    b.adjust(2)
+    return b.as_markup()
+
+# কোড আসার পর (OTP Received)
+def otp_received_keyboard(activation_id: str):
+    b = InlineKeyboardBuilder()
+    b.button(text="🔄 Resend SMS (Wrong Code)", callback_data=f"resend_{activation_id}")
+    b.button(text="❌ Cancel Number", callback_data=f"cancel_{activation_id}")
+    b.adjust(2)
     return b.as_markup()
 
 def active_numbers_menu(activations: list):
@@ -91,7 +98,7 @@ def active_numbers_menu(activations: list):
         aid = str(act.get("activationId", ""))
         phone = str(act.get("phoneNumber", "Unknown"))
         if aid:
-            b.button(text=f"❌ Cancel +{phone}", callback_data=f"act_8_{aid}")
+            b.button(text=f"❌ Cancel +{phone}", callback_data=f"cancel_{aid}")
     b.button(text="⬅️ Back to Menu", callback_data="menu_main")
     b.adjust(1)
     return b.as_markup()
@@ -135,12 +142,10 @@ def format_tg_status(raw_status) -> tuple[str, bool]:
     return clean, False
 
 async def check_single_number(phone: str) -> tuple[str, bool]:
-    """Telegram Checker - Fixed according to checker_api_sample.py"""
     clean = re.sub(r"[^\d]", "", str(phone))
     if not clean:
         return "Check Failed", False
     
-    # API doc অনুযায়ী: GET request, body তে auth/api_key, phone_numbers key
     payload = {
         "auth": CHECKER_USER,
         "api_key": CHECKER_KEY,
@@ -149,17 +154,14 @@ async def check_single_number(phone: str) -> tuple[str, bool]:
     
     try:
         async with aiohttp.ClientSession() as session:
-            # POST না, GET ব্যবহার করতে হবে (doc অনুযায়ী)
             async with session.get(CHECKER_URL, json=payload, timeout=60.0) as resp:
                 if resp.status == 200:
                     data = await resp.json()
                     logger.info(f"Checker response for {phone}: {data}")
                     
-                    # status "200" check করতে হবে
                     if str(data.get("status")) == "200":
                         result_obj = data.get("result_obj", {})
                         if result_obj:
-                            # result_obj থেকে first phone number এর status নিতে হবে
                             for key, status in result_obj.items():
                                 logger.info(f"Checker result: {key} -> {status}")
                                 return format_tg_status(status)
@@ -488,7 +490,6 @@ async def cb_change_key(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data.startswith("cnt_"))
 async def cb_cnt_selected(callback: CallbackQuery, state: FSMContext):
-    # Price check skip করে সরাসরি quantity selection এ যাবে
     parts = callback.data.split("_", 3)
     cnt_id, cnt_name, cnt_code = parts[1], parts[2], parts[3]
     flag = country_code_to_flag(cnt_code)
@@ -601,7 +602,6 @@ async def cb_confirm_buy(callback: CallbackQuery, state: FSMContext, session: ai
     
     text = f"<b>✅ Successfully Bought {len(bought)} Number(s)!</b>\n\n"
     for idx, num in enumerate(bought):
-        # Telegram Checker Call (এখন ঠিকমতো কাজ করবে)
         status_label, is_fresh = await check_single_number(num["phoneNumber"])
         status_emoji = {"Fresh": "🟢", "Registered": "🔵", "Locked": "🟡", "Banned": "🔴", "Check Failed": "⚪"}.get(status_label, "⚪")
         
@@ -619,25 +619,79 @@ async def cb_confirm_buy(callback: CallbackQuery, state: FSMContext, session: ai
     for num in bought:
         asyncio.create_task(poll_for_otp(callback.bot, user_id, num['activationId'], num['phoneNumber'], api_key))
 
-@router.callback_query(F.data.startswith("act_"))
-async def cb_act(callback: CallbackQuery, session: aiohttp.ClientSession):
-    parts = callback.data.split("_")
-    status, act_id = parts[1], parts[2]
+# Refresh Button (কোড আসার আগে)
+@router.callback_query(F.data.startswith("refresh_"))
+async def cb_refresh(callback: CallbackQuery, session: aiohttp.ClientSession):
+    act_id = callback.data.replace("refresh_", "")
     api_key = await get_user_api_key(callback.from_user.id)
-    res = await api_call(session, api_key, "setStatus", id=act_id, status=status)
     
-    msg = {"6": "✅ Completed", "3": "🔄 Resend requested", "8": "❌ Cancelled"}.get(status, res)
-    await callback.message.edit_text(f"{msg}\n<code>{res}</code>", parse_mode="HTML")
+    # Check current status
+    res = await api_call(session, api_key, "getStatus", id=act_id)
     
-    if status in ["6", "8"]:
+    if res.startswith("STATUS_OK:"):
+        code = res.split(":", 1)[1]
+        await callback.message.edit_text(
+            f"<b>🎉 OTP Already Received!</b>\n\n🔑 Code: <code>{code}</code>",
+            parse_mode="HTML",
+            reply_markup=otp_received_keyboard(act_id)
+        )
+    elif res == "STATUS_CANCEL":
+        await callback.message.edit_text("<b>❌ Number Cancelled</b>", parse_mode="HTML")
         await remove_active_activation(act_id)
+    else:
+        await callback.message.edit_text(
+            f"<b>⏳ Still Waiting for OTP...</b>\n\nStatus: <code>{res}</code>",
+            parse_mode="HTML",
+            reply_markup=waiting_keyboard(act_id)
+        )
     
-    if status == "3":
+    await callback.answer()
+
+# Cancel Button (যেকোনো সময়)
+@router.callback_query(F.data.startswith("cancel_"))
+async def cb_cancel(callback: CallbackQuery, session: aiohttp.ClientSession):
+    act_id = callback.data.replace("cancel_", "")
+    api_key = await get_user_api_key(callback.from_user.id)
+    
+    res = await api_call(session, api_key, "setStatus", id=act_id, status="8")
+    
+    if "ACCESS_CANCEL" in res:
+        await callback.message.edit_text("<b>❌ Number Cancelled Successfully</b>", parse_mode="HTML")
+        await remove_active_activation(act_id)
+    elif "EARLY_CANCEL_DENIED" in res:
+        await callback.message.edit_text(
+            "<b>⚠️ Cannot cancel yet!</b>\n\nPlease wait 2 minutes after purchase, then try again.",
+            parse_mode="HTML",
+            reply_markup=waiting_keyboard(act_id)
+        )
+    else:
+        await callback.message.edit_text(f"<b>❌ Cancel Failed:</b>\n<code>{res}</code>", parse_mode="HTML")
+    
+    await callback.answer()
+
+# Resend Button (কোড আসার পর, ভুল কোড হলে)
+@router.callback_query(F.data.startswith("resend_"))
+async def cb_resend(callback: CallbackQuery, session: aiohttp.ClientSession):
+    act_id = callback.data.replace("resend_", "")
+    api_key = await get_user_api_key(callback.from_user.id)
+    
+    res = await api_call(session, api_key, "setStatus", id=act_id, status="3")
+    
+    if "ACCESS_RETRY_GET" in res:
+        await callback.message.edit_text(
+            "<b>🔄 Resend Requested!</b>\n\nWaiting for new SMS...",
+            parse_mode="HTML",
+            reply_markup=waiting_keyboard(act_id)
+        )
+        # Start polling again for new code
         asyncio.create_task(poll_for_otp(callback.bot, callback.from_user.id, act_id, "N/A", api_key, is_resend=True))
+    else:
+        await callback.message.edit_text(f"<b>❌ Resend Failed:</b>\n<code>{res}</code>", parse_mode="HTML")
+    
     await callback.answer()
 
 # ==========================================
-# 10. OTP POLLING
+# 10. OTP POLLING (Updated - Shows Waiting Keyboard)
 # ==========================================
 async def poll_for_otp(bot: Bot, user_id: int, act_id: str, phone: str, api_key: str, is_resend: bool = False):
     async with aiohttp.ClientSession() as session:
@@ -653,7 +707,7 @@ async def poll_for_otp(bot: Bot, user_id: int, act_id: str, phone: str, api_key:
                     user_id,
                     text,
                     parse_mode="HTML",
-                    reply_markup=number_action_menu(act_id)
+                    reply_markup=otp_received_keyboard(act_id)  # Resend + Cancel
                 )
                 return
             elif res == "STATUS_CANCEL":
@@ -661,7 +715,13 @@ async def poll_for_otp(bot: Bot, user_id: int, act_id: str, phone: str, api_key:
                 await remove_active_activation(act_id)
                 return
         
-        await bot.send_message(user_id, f"<b>⏳ Timeout</b>\n📞 Phone: <code>{phone}</code>", parse_mode="HTML")
+        # Timeout - Send message with waiting keyboard
+        await bot.send_message(
+            user_id,
+            f"<b>⏳ Timeout - No OTP Received</b>\n\n📞 Phone: <code>{phone}</code>\n\nYou can refresh or cancel.",
+            parse_mode="HTML",
+            reply_markup=waiting_keyboard(act_id)  # Refresh + Cancel
+        )
 
 # ==========================================
 # 11. RENDER KEEP-ALIVE
