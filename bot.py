@@ -27,7 +27,10 @@ BASE_URL = "https://smsbower.page/stubs/handler_api.php"
 COUNTRIES_FILE = "countries.txt"
 DB_FILE = "/data/bot_data.db" if os.path.exists("/data") else "bot_data.db"
 
-logging.basicConfig(level=logging.INFO)
+# Fixed service - only Telegram
+TELEGRAM_SERVICE = "tg"  # SMSBower এর Telegram service code
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
 router = Router()
@@ -103,22 +106,25 @@ def load_master_countries() -> dict:
 MASTER_COUNTRIES = load_master_countries()
 
 # ==========================================
-# 5. SMSBOWER API
+# 5. SMSBOWER API (with better error handling)
 # ==========================================
 async def api_call(session: aiohttp.ClientSession, api_key: str, action: str, **kwargs) -> str:
     params = {"api_key": api_key, "action": action, **kwargs}
     try:
-        async with session.get(BASE_URL, params=params, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-            return (await resp.text()).strip()
+        async with session.get(BASE_URL, params=params, timeout=aiohttp.ClientTimeout(total=20)) as resp:
+            result = (await resp.text()).strip()
+            logger.info(f"API {action}: {result[:100]}")
+            return result
     except Exception as e:
+        logger.error(f"API Error {action}: {e}")
         return f"ERROR: {e}"
 
 # ==========================================
-# 6. KEYBOARD BUILDERS (Colorful with Emojis!)
+# 6. KEYBOARD BUILDERS
 # ==========================================
 def main_menu_kb(is_admin: bool) -> InlineKeyboardBuilder:
     b = InlineKeyboardBuilder()
-    b.button(text="🛒 Buy Number", callback_data="buy_start")
+    b.button(text="🛒 Buy Telegram Number", callback_data="buy_start")
     b.button(text="💰 Check Balance", callback_data="balance")
     b.button(text="🔑 Change API Key", callback_data="change_key")
     if is_admin:
@@ -153,7 +159,7 @@ async def cmd_start(message: Message, state: FSMContext):
     user_id = message.from_user.id
     api_key = await get_user_api_key(user_id)
     if not api_key:
-        await message.answer("<b>Welcome to SMSBower Bot</b>\n\nSend your SMSBower API key to start.", parse_mode="HTML")
+        await message.answer("<b>Welcome to Telegram Number Bot</b>\n\nSend your SMSBower API key to start.", parse_mode="HTML")
         await state.set_state(UserStates.waiting_api_key)
         return
     await message.answer("<b>Main Menu</b>", parse_mode="HTML", reply_markup=main_menu_kb(user_id == ADMIN_ID))
@@ -171,7 +177,7 @@ async def handle_api_key(message: Message, state: FSMContext, session: aiohttp.C
             reply_markup=main_menu_kb(message.from_user.id == ADMIN_ID)
         )
     else:
-        await message.answer("<b>❌ Invalid API Key.</b>\n\nPlease check and try again.", parse_mode="HTML")
+        await message.answer(f"<b>❌ Invalid API Key.</b>\n\nResponse: {res}", parse_mode="HTML")
 
 @router.message(StateFilter(UserStates.waiting_custom_qty))
 async def handle_custom_qty(message: Message, state: FSMContext):
@@ -242,77 +248,37 @@ async def cb_change_key(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 @router.callback_query(F.data == "buy_start")
-async def cb_buy_start(callback: CallbackQuery, session: aiohttp.ClientSession):
-    api_key = await get_user_api_key(callback.from_user.id)
-    await callback.message.edit_text("Loading services...")
-    res = await api_call(session, api_key, "getServicesList")
-    try:
-        services = json.loads(res).get("services", [])
-        b = InlineKeyboardBuilder()
-        for s in services[:30]:
-            b.button(text=f"📱 {s['name']}", callback_data=f"svc_{s['code']}")
-        b.button(text="🔙 Back", callback_data="menu")
-        b.adjust(2)
-        await callback.message.edit_text("<b>Select a Service:</b>", parse_mode="HTML", reply_markup=b.as_markup())
-    except Exception as e:
-        await callback.message.edit_text(f"Failed to load: {e}")
-    await callback.answer()
-
-@router.callback_query(F.data.startswith("svc_"))
-async def cb_svc_selected(callback: CallbackQuery, state: FSMContext, session: aiohttp.ClientSession):
-    svc_code = callback.data.split("_")[1]
-    await state.update_data(service=svc_code)
+async def cb_buy_start(callback: CallbackQuery, state: FSMContext):
+    # Auto-set Telegram service
+    await state.update_data(service=TELEGRAM_SERVICE)
     
     allowed = await get_allowed_countries()
     if not allowed:
-        await callback.message.edit_text("No countries available. Ask admin to add.", parse_mode="HTML")
+        await callback.message.edit_text("❌ No countries available. Ask admin to add.", parse_mode="HTML")
         await callback.answer()
         return
     
     b = InlineKeyboardBuilder()
     for name, cid in allowed.items():
         b.button(text=f"🌍 {name.title()}", callback_data=f"cnt_{cid}_{name}")
-    b.button(text="🔙 Back", callback_data="buy_start")
+    b.button(text="🔙 Back", callback_data="menu")
     b.adjust(2)
-    await callback.message.edit_text("<b>Select a Country:</b>", parse_mode="HTML", reply_markup=b.as_markup())
+    await callback.message.edit_text("<b>📱 Telegram Number</b>\n\nSelect a Country:", parse_mode="HTML", reply_markup=b.as_markup())
     await callback.answer()
 
 @router.callback_query(F.data.startswith("cnt_"))
-async def cb_cnt_selected(callback: CallbackQuery, state: FSMContext, session: aiohttp.ClientSession):
-    parts = callback.data.split("_")
-    cnt_id, cnt_name = parts[1], "_".join(parts[2:])
-    data = await state.get_data()
-    svc = data.get("service")
-    api_key = await get_user_api_key(callback.from_user.id)
+async def cb_cnt_selected(callback: CallbackQuery, state: FSMContext):
+    parts = callback.data.split("_", 2)
+    cnt_id, cnt_name = parts[1], parts[2]
+    await state.update_data(country=cnt_id, country_name=cnt_name)
     
-    await callback.message.edit_text("Fetching live prices...")
-    res = await api_call(session, api_key, "getPrices", service=svc, country=cnt_id)
-    try:
-        price_data = json.loads(res)
-        cost, count = None, 0
-        for c_key, s_dict in price_data.items():
-            for s_key, val in s_dict.items():
-                if s_key == svc:
-                    cost, count = val.get("cost"), val.get("count")
-                    break
-            if cost is not None:
-                break
-        if cost is None:
-            await callback.message.edit_text("Out of stock or invalid.", parse_mode="HTML")
-            await callback.answer()
-            return
-        
-        await state.update_data(country=cnt_id, country_name=cnt_name, price=cost)
-        text = (
-            f"<b>Service:</b> {svc.upper()}\n"
-            f"<b>Country:</b> {cnt_name.title()}\n"
-            f"<b>Price/num:</b> ${cost}\n"
-            f"<b>Available:</b> {count}\n\n"
-            f"<b>Select Quantity:</b>"
-        )
-        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=qty_kb())
-    except Exception as e:
-        await callback.message.edit_text(f"Error: {e}")
+    # Skip price check, go directly to quantity selection
+    text = (
+        f"<b>📱 Service:</b> Telegram\n"
+        f"<b>🌍 Country:</b> {cnt_name.title()}\n\n"
+        f"<b>How many numbers?</b>"
+    )
+    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=qty_kb())
     await callback.answer()
 
 @router.callback_query(F.data.startswith("qty_"))
@@ -329,19 +295,15 @@ async def cb_qty(callback: CallbackQuery, state: FSMContext):
 
 async def show_confirm(update_obj, state: FSMContext):
     data = await state.get_data()
-    svc = data.get("service")
     cnt_name = data.get("country_name")
     qty = data.get("quantity")
-    price = data.get("price")
-    total = price * qty
     
     text = (
-        f"<b>Order Summary</b>\n\n"
-        f"<b>Service:</b> {svc.upper()}\n"
+        f"<b>📋 Order Summary</b>\n\n"
+        f"<b>Service:</b> Telegram\n"
         f"<b>Country:</b> {cnt_name.title()}\n"
-        f"<b>Quantity:</b> {qty}\n"
-        f"<b>Price/num:</b> ${price}\n"
-        f"<b>Total:</b> ${total:.2f}\n\n<b>Confirm?</b>"
+        f"<b>Quantity:</b> {qty}\n\n"
+        f"<b>Confirm purchase?</b>"
     )
     b = InlineKeyboardBuilder()
     b.button(text="✅ Confirm & Buy", callback_data="confirm_buy")
@@ -357,24 +319,55 @@ async def show_confirm(update_obj, state: FSMContext):
 async def cb_confirm_buy(callback: CallbackQuery, state: FSMContext, session: aiohttp.ClientSession):
     data = await state.get_data()
     api_key = await get_user_api_key(callback.from_user.id)
-    svc = data.get("service")
     cnt_id = data.get("country")
     qty = data.get("quantity")
     
-    await callback.message.edit_text(f"Buying {qty} number(s)...")
+    await callback.message.edit_text(f"⏳ Buying {qty} Telegram number(s)...")
     bought = []
-    for _ in range(qty):
-        res = await api_call(session, api_key, "getNumber", service=svc, country=cnt_id)
+    
+    for i in range(qty):
+        # Use getNumberV2 for better reliability
+        res = await api_call(session, api_key, "getNumberV2", service=TELEGRAM_SERVICE, country=cnt_id)
+        
+        logger.info(f"Buy attempt {i+1}/{qty}: {res}")
+        
+        # Try parsing as JSON first (getNumberV2 returns JSON)
+        try:
+            json_data = json.loads(res)
+            if "activationId" in json_data and "phoneNumber" in json_data:
+                bought.append({
+                    "act_id": str(json_data["activationId"]),
+                    "phone": str(json_data["phoneNumber"])
+                })
+                if i < qty - 1:
+                    await asyncio.sleep(1)
+                continue
+        except json.JSONDecodeError:
+            pass
+        
+        # Fallback: try text format (ACCESS_NUMBER:id:phone)
         if res.startswith("ACCESS_NUMBER:"):
             parts = res.split(":")
-            bought.append({"act_id": parts[1], "phone": parts[2]})
-            if _ < qty - 1:
-                await asyncio.sleep(1)
-        else:
-            break
+            if len(parts) >= 3:
+                bought.append({"act_id": parts[1], "phone": parts[2]})
+                if i < qty - 1:
+                    await asyncio.sleep(1)
+                continue
+        
+        # If both fail, stop buying
+        logger.error(f"Failed to buy number {i+1}: {res}")
+        break
     
     if not bought:
-        await callback.message.edit_text("<b>❌ Failed to buy.</b> Out of stock.", parse_mode="HTML")
+        await callback.message.edit_text(
+            f"<b>❌ Failed to buy numbers.</b>\n\n"
+            f"Possible reasons:\n"
+            f"• Out of stock in {cnt_id}\n"
+            f"• Insufficient balance\n"
+            f"• Service unavailable\n\n"
+            f"Try again later or change country.",
+            parse_mode="HTML"
+        )
         await callback.answer()
         return
     
@@ -385,6 +378,7 @@ async def cb_confirm_buy(callback: CallbackQuery, state: FSMContext, session: ai
     await callback.message.edit_text(text, parse_mode="HTML")
     await callback.answer()
     
+    # Start polling for each number
     for num in bought:
         asyncio.create_task(poll_for_otp(callback.bot, callback.from_user.id, num['act_id'], num['phone'], api_key))
 
@@ -439,9 +433,10 @@ async def cb_admin_list(callback: CallbackQuery):
 # ==========================================
 async def poll_for_otp(bot: Bot, user_id: int, act_id: str, phone: str, api_key: str):
     async with aiohttp.ClientSession() as session:
-        for _ in range(90):  # 3 min timeout
+        for attempt in range(90):  # 3 min timeout
             await asyncio.sleep(2)
             res = await api_call(session, api_key, "getStatus", id=act_id)
+            
             if res.startswith("STATUS_OK:"):
                 code = res.split(":", 1)[1]
                 text = f"<b>🎉 OTP Received!</b>\n\nPhone: <code>{phone}</code>\nCode: <code>{code}</code>"
@@ -455,6 +450,11 @@ async def poll_for_otp(bot: Bot, user_id: int, act_id: str, phone: str, api_key:
             elif res == "STATUS_CANCEL":
                 await bot.send_message(user_id, f"<b>❌ Cancelled</b>\nPhone: <code>{phone}</code>", parse_mode="HTML")
                 return
+            elif res == "STATUS_WAIT_CODE" or res.startswith("STATUS_WAIT_RETRY"):
+                continue  # Keep polling
+            else:
+                logger.warning(f"Unexpected status for {act_id}: {res}")
+        
         await bot.send_message(user_id, f"<b>⏳ Timeout</b>\nPhone: <code>{phone}</code>", parse_mode="HTML")
 
 # ==========================================
@@ -472,7 +472,6 @@ async def start_web_server():
     site = web.TCPSite(runner, "0.0.0.0", port)
     await site.start()
     logger.info(f"🌐 Web server running on port {port}")
-    # Keep running forever
     while True:
         await asyncio.sleep(3600)
 
@@ -490,11 +489,8 @@ async def main():
     dp = Dispatcher()
     dp.include_router(router)
     
-    # Shared aiohttp session for API calls
     async with aiohttp.ClientSession() as session:
         dp["session"] = session
-        
-        # Start web server in background (for Render keep-alive)
         asyncio.create_task(start_web_server())
         
         logger.info("🚀 Bot starting...")
