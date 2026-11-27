@@ -1,167 +1,208 @@
-# SMSBower Country Master List
-# Format: name:id
-# Admin can use any name from this list to add country
+# =====================================================
+# SMSBower Country Master List (Actual IDs)
+# Format: name:id:code
+# Last updated: 2026-11-27
+# =====================================================
 
-russia:0
-ru:0
-ukraine:1
-ua:1
-kazakhstan:2
-kz:2
-indonesia:3
-id:3
-malaysia:4
-my:4
-egypt:5
-eg:5
-philippines:6
-ph:6
-vietnam:7
-vn:7
-kyrgyzstan:8
-kg:8
-israel:9
-il:9
-hong kong:10
-hk:10
-macau:11
-mo:11
-tajikistan:12
-tj:12
-usa:13
-us:13
-united states:13
-united kingdom:14
-gb:14
-uk:14
-madagascar:15
-mg:15
-congo:16
-cg:16
-nigeria:17
-ng:17
-cameroon:19
-cm:19
-ivory coast:20
-ci:20
-mali:21
-ml:21
-ghana:22
-gh:22
-kenya:24
-ke:24
-south africa:25
-za:25
-tanzania:26
-tz:26
-mexico:29
-mx:29
-colombia:30
-co:30
-argentina:31
-ar:31
-brazil:32
-br:32
-chile:33
-cl:33
-peru:34
-pe:34
-india:35
-in:35
-bangladesh:36
-bd:36
-pakistan:37
-pk:37
-sri lanka:38
-lk:38
-nepal:39
-np:39
-myanmar:40
-mm:40
-thailand:41
-th:41
-cambodia:42
-kh:42
-laos:43
-la:43
-china:44
-cn:44
-japan:45
-jp:45
-south korea:46
-kr:46
-korea:46
-canada:47
-ca:47
-australia:48
-au:48
-new zealand:49
-nz:49
-poland:50
-pl:50
-germany:51
-de:51
-france:52
-fr:52
-spain:53
-es:53
-italy:54
-it:54
-sweden:55
-se:55
-norway:56
-no:56
-denmark:57
-dk:57
-finland:58
-fi:58
-netherlands:59
-nl:59
-belgium:60
-be:60
-switzerland:61
-ch:61
-austria:62
-at:62
-portugal:63
-pt:63
-greece:64
-gr:64
-czech:65
-cz:65
-romania:66
-ro:66
-bulgaria:67
-bg:67
-hungary:68
-hu:68
-turkey:69
-tr:69
-saudi arabia:70
-sa:70
-uae:71
-ae:71
-qatar:72
-qa:72
-kuwait:73
-kw:73
-bahrain:74
-bh:74
-oman:75
-om:75
-jordan:76
-jo:76
-lebanon:77
-lb:77
-iraq:78
-iq:78
-iran:79
-ir:79
-georgia:83
-ge:83
-armenia:84
-am:84
-azerbaijan:85
-az:85
-uzbekistan:86
-uz:86
+afghanistan:74:af
+albania:155:al
+algeria:58:dz
+angola:76:ao
+anguilla:181:ai
+antigua and barbuda:169:ag
+argentina:39:ar
+armenia:148:am
+aruba:179:aw
+australia:175:au
+austria:50:at
+azerbaijan:35:az
+bahamas:122:bs
+bahrain:145:bh
+bangladesh:60:bd
+barbados:118:bb
+belarus:51:by
+belgium:82:be
+belize:124:bz
+benin:120:bj
+bermuda:1003:bm
+bhutan:158:bt
+bolivia:92:bo
+bosnia and herzegovina:108:ba
+botswana:123:bw
+brazil:73:br
+brunei darussalam:121:bn
+bulgaria:83:bg
+burkina faso:152:bf
+burundi:119:bi
+central african republic:125:cf
+cambodia:24:kh
+cameroon:41:cm
+canada:36:ca
+cape verde:186:cv
+cayman islands:170:ky
+chad:42:td
+chile:151:cl
+china:3:cn
+colombia:33:co
+comoros:133:km
+congo:150:cg
+congo dem republic:18:cd
+costa rica:93:cr
+cote divoire:27:ci
+croatia:45:hr
+cuba:113:cu
+cyprus:77:cy
+czech republic:63:cz
+denmark:172:dk
+djibouti:168:dj
+dominica:126:dm
+dominican republic:109:do
+ecuador:105:ec
+egypt:21:eg
+el salvador:101:sv
+equatorial guinea:167:gq
+eritrea:176:er
+estonia:34:ee
+ethiopia:71:et
+fiji:189:fj
+finland:163:fi
+france:78:fr
+french guiana:162:gf
+gabon:154:ga
+gambia:28:gm
+georgia:128:ge
+germany:43:de
+ghana:38:gh
+gibraltar:201:gi
+greece:129:gr
+greenland:1008:gl
+grenada:127:gd
+guadeloupe:160:gp
+guatemala:94:gt
+guinea:68:gn
+guinea-bissau:130:gw
+guyana:131:gy
+haiti:26:ht
+honduras:88:hn
+hong kong:14:hk
+hungary:84:hu
+iceland:132:is
+india:22:in
+indonesia:6:id
+iran:57:ir
+iraq:47:iq
+ireland:23:ie
+israel:13:il
+italy:86:it
+jamaica:103:jm
+japan:1001:jp
+jordan:116:jo
+kazakhstan:2:kz
+kenya:8:ke
+korea:1002:kr
+kosovo:1004:xk
+kuwait:100:kw
+kyrgyzstan:11:kg
+lao:25:la
+latvia:49:lv
+lebanon:153:lb
+lesotho:136:ls
+liberia:135:lr
+libya:102:ly
+liechtenstein:1005:li
+lithuania:44:lt
+luxembourg:165:lu
+macau:20:mo
+macedonia:183:mk
+madagascar:17:mg
+malawi:137:mw
+malaysia:7:my
+maldives:159:mv
+mali:69:ml
+malta:199:mt
+martinique:1011:mq
+mauritania:114:mr
+mauritius:157:mu
+mexico:54:mx
+moldova:85:md
+monaco:144:mc
+mongolia:72:mn
+montenegro:171:me
+montserrat:180:ms
+morocco:37:ma
+mozambique:80:mz
+myanmar:5:mm
+namibia:138:na
+nepal:81:np
+netherlands:48:nl
+new caledonia:185:nc
+new zealand:67:nz
+nicaragua:90:ni
+niger:139:ne
+nigeria:19:ng
+niue:204:nu
+norway:174:no
+oman:107:om
+pakistan:66:pk
+palestine:188:ps
+panama:112:pa
+papua new guinea:79:pg
+paraguay:87:py
+peru:65:pe
+philippines:4:ph
+poland:15:pl
+portugal:117:pt
+puerto rico:97:pr
+qatar:111:qa
+reunion:146:re
+romania:32:ro
+russia:0:ru
+rwanda:140:rw
+saint kitts and nevis:134:kn
+saint lucia:164:lc
+saint vincent:166:vc
+sao tome and principe:178:st
+saudi arabia:53:sa
+senegal:61:sn
+serbia:29:rs
+seychelles:184:sc
+sierra leone:115:sl
+singapore:196:sg
+sint maarten:1006:sx
+slovakia:141:sk
+slovenia:59:si
+somalia:149:so
+south africa:31:za
+south sudan:177:ss
+spain:56:es
+sri lanka:64:lk
+sudan:1010:sd
+suriname:142:sr
+swaziland:106:sz
+sweden:46:se
+switzerland:173:ch
+syria:1333:sy
+taiwan:55:tw
+tajikistan:143:tj
+tanzania:9:tz
+thailand:52:th
+timor-leste:91:tl
+togo:99:tg
+trinidad and tobago:104:tt
+tunisia:89:tn
+turkey:62:tr
+turkmenistan:161:tm
+uae:95:ae
+uganda:75:ug
+ukraine:1:ua
+united kingdom:16:gb
+uruguay:156:uy
+usa:187:us
+usa virtual:12:us
+uzbekistan:40:uz
+vanuatu:1007:vu
+venezuela:70:ve
+vietnam:10:vn
+yemen:30:ye
+zambia:147:zm
+zimbabwe:96:zw
