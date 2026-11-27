@@ -30,7 +30,7 @@ DB_FILE = "/data/bot_data.db" if os.path.exists("/data") else "bot_data.db"
 
 TELEGRAM_SERVICE = "tg"
 
-# Telegram Checker Config
+# Telegram Checker Config (ঠিক আছে)
 CHECKER_URL = "http://api.agbots.site:8080/check/"
 CHECKER_USER = "user8354"
 CHECKER_KEY = "SIGUzg7Xf7euGs8B"
@@ -50,7 +50,7 @@ class UserStates(StatesGroup):
     admin_remove_country = State()
 
 # ==========================================
-# 3. KEYBOARDS (With Style Parameters)
+# 3. KEYBOARDS
 # ==========================================
 def main_reply_menu():
     b = ReplyKeyboardBuilder()
@@ -135,21 +135,36 @@ def format_tg_status(raw_status) -> tuple[str, bool]:
     return clean, False
 
 async def check_single_number(phone: str) -> tuple[str, bool]:
+    """Telegram Checker - Fixed according to checker_api_sample.py"""
     clean = re.sub(r"[^\d]", "", str(phone))
     if not clean:
         return "Check Failed", False
     
-    payload = {"numbers": [clean]}
-    headers = {"X-User": CHECKER_USER, "X-API-Key": CHECKER_KEY, "Content-Type": "application/json"}
-
+    # API doc অনুযায়ী: GET request, body তে auth/api_key, phone_numbers key
+    payload = {
+        "auth": CHECKER_USER,
+        "api_key": CHECKER_KEY,
+        "phone_numbers": [f"+{clean}"]
+    }
+    
     try:
         async with aiohttp.ClientSession() as session:
-            async with session.post(CHECKER_URL, json=payload, headers=headers, timeout=15.0) as resp:
+            # POST না, GET ব্যবহার করতে হবে (doc অনুযায়ী)
+            async with session.get(CHECKER_URL, json=payload, timeout=60.0) as resp:
                 if resp.status == 200:
                     data = await resp.json()
-                    if isinstance(data, dict):
-                        raw = data.get(f"+{clean}") or data.get(clean)
-                        return format_tg_status(raw)
+                    logger.info(f"Checker response for {phone}: {data}")
+                    
+                    # status "200" check করতে হবে
+                    if str(data.get("status")) == "200":
+                        result_obj = data.get("result_obj", {})
+                        if result_obj:
+                            # result_obj থেকে first phone number এর status নিতে হবে
+                            for key, status in result_obj.items():
+                                logger.info(f"Checker result: {key} -> {status}")
+                                return format_tg_status(status)
+                    else:
+                        logger.error(f"Checker API error: {data}")
     except asyncio.TimeoutError:
         logger.error(f"Checker timeout for {phone}")
     except Exception as e:
@@ -472,49 +487,27 @@ async def cb_change_key(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 @router.callback_query(F.data.startswith("cnt_"))
-async def cb_cnt_selected(callback: CallbackQuery, state: FSMContext, session: aiohttp.ClientSession):
+async def cb_cnt_selected(callback: CallbackQuery, state: FSMContext):
+    # Price check skip করে সরাসরি quantity selection এ যাবে
     parts = callback.data.split("_", 3)
     cnt_id, cnt_name, cnt_code = parts[1], parts[2], parts[3]
     flag = country_code_to_flag(cnt_code)
-    api_key = await get_user_api_key(callback.from_user.id)
     
-    await callback.message.edit_text("⏳ Fetching exact price...")
+    await state.update_data(country=cnt_id, country_name=cnt_name, country_code=cnt_code)
     
-    res = await api_call(session, api_key, "getPrices", service=TELEGRAM_SERVICE, country=cnt_id)
-    try:
-        price_data = json.loads(res)
-        cost = None
-        for c_key, s_dict in price_data.items():
-            for s_key, val in s_dict.items():
-                if s_key == TELEGRAM_SERVICE:
-                    cost = val.get("cost")
-                    break
-            if cost is not None:
-                break
-        
-        if cost is None:
-            await callback.message.edit_text("❌ Could not fetch price. Out of stock.", parse_mode="HTML")
-            await callback.answer()
-            return
-        
-        await state.update_data(country=cnt_id, country_name=cnt_name, country_code=cnt_code, price=cost)
-        
-        b = InlineKeyboardBuilder()
-        for q in [1, 3, 5, 10]:
-            b.button(text=str(q), callback_data=f"qty_{q}")
-        b.button(text="⚙️ Custom", callback_data="qty_custom")
-        b.button(text="⬅️ Back", callback_data="menu_main")
-        b.adjust(3, 2)
-        
-        text = (
-            f"<b>📱 Service:</b> Telegram\n"
-            f"{flag} <b>Country:</b> {cnt_name.title()}\n"
-            f"<b>💰 Est. Price:</b> ${cost} per number\n\n"
-            f"<b>How many numbers?</b>"
-        )
-        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=b.as_markup())
-    except Exception as e:
-        await callback.message.edit_text(f"❌ Error: {e}")
+    b = InlineKeyboardBuilder()
+    for q in [1, 3, 5, 10]:
+        b.button(text=str(q), callback_data=f"qty_{q}")
+    b.button(text="⚙️ Custom", callback_data="qty_custom")
+    b.button(text="⬅️ Back", callback_data="menu_main")
+    b.adjust(3, 2)
+    
+    text = (
+        f"<b>📱 Service:</b> Telegram\n"
+        f"{flag} <b>Country:</b> {cnt_name.title()}\n\n"
+        f"<b>How many numbers?</b>"
+    )
+    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=b.as_markup())
     await callback.answer()
 
 @router.callback_query(F.data.startswith("qty_"))
@@ -534,17 +527,13 @@ async def show_confirm(update_obj, state: FSMContext):
     cnt_name = data.get("country_name")
     cnt_code = data.get("country_code", "")
     qty = data.get("quantity")
-    price = data.get("price", 0)
-    total = price * qty
     flag = country_code_to_flag(cnt_code)
     
     text = (
         f"<b>📋 Order Summary</b>\n\n"
         f"<b>Service:</b> Telegram\n"
         f"{flag} <b>Country:</b> {cnt_name.title()}\n"
-        f"<b>Quantity:</b> {qty}\n"
-        f"<b>Est. Price/num:</b> ${price}\n"
-        f"<b>Est. Total:</b> ${total:.2f}\n\n"
+        f"<b>Quantity:</b> {qty}\n\n"
         f"<b>Confirm purchase?</b>"
     )
     b = InlineKeyboardBuilder()
@@ -612,7 +601,7 @@ async def cb_confirm_buy(callback: CallbackQuery, state: FSMContext, session: ai
     
     text = f"<b>✅ Successfully Bought {len(bought)} Number(s)!</b>\n\n"
     for idx, num in enumerate(bought):
-        # Telegram Checker Call
+        # Telegram Checker Call (এখন ঠিকমতো কাজ করবে)
         status_label, is_fresh = await check_single_number(num["phoneNumber"])
         status_emoji = {"Fresh": "🟢", "Registered": "🔵", "Locked": "🟡", "Banned": "🔴", "Check Failed": "⚪"}.get(status_label, "⚪")
         
