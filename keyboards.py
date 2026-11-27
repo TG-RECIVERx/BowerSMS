@@ -1,6 +1,7 @@
 from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
 
+
 def main_reply_menu() -> ReplyKeyboardMarkup:
     b = ReplyKeyboardBuilder()
     b.button(text="🛒 Buy Telegram Number", style="success")
@@ -9,6 +10,7 @@ def main_reply_menu() -> ReplyKeyboardMarkup:
     b.button(text="⚙️ Profile", style="primary")
     b.adjust(2, 2)
     return b.as_markup(resize_keyboard=True)
+
 
 def admin_reply_menu() -> ReplyKeyboardMarkup:
     b = ReplyKeyboardBuilder()
@@ -19,12 +21,14 @@ def admin_reply_menu() -> ReplyKeyboardMarkup:
     b.adjust(2, 2)
     return b.as_markup(resize_keyboard=True)
 
+
 def profile_menu() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text="🔑 Change API Key", callback_data="change_key")
     b.button(text="⬅️ Back to Menu", callback_data="menu_main")
     b.adjust(1)
     return b.as_markup()
+
 
 def number_action_menu(activation_id: str) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
@@ -34,11 +38,13 @@ def number_action_menu(activation_id: str) -> InlineKeyboardMarkup:
     b.adjust(1)
     return b.as_markup()
 
+
 def active_numbers_menu(activations: list) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     for act in activations:
-        aid = str(act.get("act_id", ""))
-        phone = str(act.get("phone", "Unknown"))
+        # SMSBower API response অনুযায়ী সঠিক keys
+        aid = str(act.get("activationId", ""))
+        phone = str(act.get("phoneNumber", "Unknown"))
         if aid:
             b.button(text=f"❌ Cancel +{phone}", callback_data=f"act_8_{aid}")
     b.button(text="⬅️ Back to Menu", callback_data="menu_main")
